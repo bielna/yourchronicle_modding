@@ -1,0 +1,47 @@
+name: Create release page
+
+on:
+  push:
+    tags:
+      - "yc-*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the tagged revision
+        uses: actions/checkout@v4
+
+      - name: Validate release version
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#yc-}"
+          make_version="$(make --no-print-directory print-version)"
+          if [[ "$version" != "$make_version" ]]; then
+            echo "Tag version $version does not match Makefile version $make_version" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Render release notes
+        shell: bash
+        run: sed "s/@VERSION@/${VERSION}/g" .github/release-notes.md > "$RUNNER_TEMP/release-notes.md"
+
+      - name: Create release page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" \
+              --title "Patch for YourChronicle ${VERSION}" \
+              --notes-file "$RUNNER_TEMP/release-notes.md"
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --verify-tag \
+              --title "Patch for YourChronicle ${VERSION}" \
+              --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
