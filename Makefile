@@ -8,12 +8,17 @@ OUTPUTS := outputs
 
 TARGET ?= feminine
 
-PACKAGE_VERSION ?= 2.8.1
-GAME_VERSION := 2.8.1
+VERSION ?= 2.8.2
+PACKAGE_VERSION ?= $(VERSION)
+GAME_VERSION ?= $(VERSION)
 BACKUP_FILE := $(GAME_FOLDER)/$(ASSETS_FILE)_backup_$(GAME_VERSION)
 
+RELEASE_TAG ?= yc-$(PACKAGE_VERSION)
+RELEASE_TITLE ?= Patch for YourChronicle $(PACKAGE_VERSION)
+RELEASE_NOTES_TEMPLATE := .github/release-notes.md
+RELEASE_FILES := $(foreach target,feminine neutral masculine,yourchronicle_patch_$(PACKAGE_VERSION)_$(target).zip)
 
-.PHONY: all feminine neutral masculine setup copy transform rewrite-events check backup replace replace-base package clean
+.PHONY: all feminine neutral masculine setup copy transform rewrite-events check backup replace replace-base package print-version release-page release clean
 
 all: copy transform rewrite-events replace
 
@@ -84,6 +89,31 @@ package:
 		"$(OUTPUTS)/assets_$$target/$(ASSETS_FILE)" \
 		"$(OUTPUTS)/assets_$$target/$(REWRITTEN_ASSETS_FILE)"; \
 	done
+
+print-version:
+	@printf '%s\n' '$(VERSION)'
+
+release-page:
+	@command -v gh >/dev/null 2>&1 || { \
+		echo "GitHub CLI (gh) is required: https://cli.github.com/" >&2; \
+		exit 1; \
+	}
+	@notes=$$(mktemp); \
+	trap 'rm -f "$$notes"' EXIT; \
+	sed 's/@VERSION@/$(PACKAGE_VERSION)/g' "$(RELEASE_NOTES_TEMPLATE)" > "$$notes"; \
+	if gh release view "$(RELEASE_TAG)" >/dev/null 2>&1; then \
+		echo "Updating release page $(RELEASE_TAG)"; \
+		gh release edit "$(RELEASE_TAG)" --title "$(RELEASE_TITLE)" --notes-file "$$notes"; \
+	else \
+		echo "Creating release page $(RELEASE_TAG)"; \
+		gh release create "$(RELEASE_TAG)" --target main --title "$(RELEASE_TITLE)" --notes-file "$$notes"; \
+	fi
+
+release: package release-page
+	@for file in $(RELEASE_FILES); do \
+		test -f "$$file" || { echo "Missing release asset: $$file" >&2; exit 1; }; \
+	done
+	gh release upload "$(RELEASE_TAG)" $(RELEASE_FILES) --clobber
 
 clean:
 	rm -rf $(INPUTS) $(PROCESSED) $(OUTPUTS)
